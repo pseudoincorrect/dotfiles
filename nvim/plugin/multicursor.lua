@@ -1,7 +1,7 @@
 -- Multiple cursors, built in since Neovim 0.13 (see :help multicursor).
 -- Native keys: Q toggle, {Visual}Q one per line, zq{motion}, ]C / [C jump,
 -- CTRL-L clear, gQ restore, q= follow mode, <C-LeftMouse> toggle.
--- The <C-A-*> keymaps below keep the keys of the old multicursor.nvim plugin.
+-- The <leader>m* keymaps below add cursors from matches and lines (<leader>mf: follow mode).
 -- q and Q are swapped (macros are rare): q is the multicursor key, Q records
 -- a macro. All the keymaps below are noremap, so their 'Q' is the native Q.
 
@@ -79,28 +79,28 @@ set({ 'n', 'x' }, 'q', 'Q', { desc = 'MC: toggle cursor' })
 set('n', 'Q', 'q', { desc = 'Record macro' })
 
 -- Toggle 'follow' mode (native q=): motions move all the cursors
-set('n', '<C-A-f>', 'q=', { desc = 'MC: toggle follow mode' })
+set('n', '<leader>mf', 'q=', { desc = 'MC: toggle follow mode' })
 
 -- Add / skip cursors by matching the word under cursor (or the visual selection)
-set({ 'n', 'x' }, '<C-A-n>', match_next(false), { desc = 'MC: add next match' })
-set({ 'n', 'x' }, '<C-A-x>', match_next(true), { desc = 'MC: skip to next match' })
-set({ 'n', 'x' }, '<C-A-a>', match_all, { desc = 'MC: add all matches' })
+set({ 'n', 'x' }, '<leader>mn', match_next(false), { desc = 'MC: add next match' })
+set({ 'n', 'x' }, '<leader>mx', match_next(true), { desc = 'MC: skip to next match' })
+set({ 'n', 'x' }, '<leader>ma', match_all, { desc = 'MC: add all matches' })
 
 -- Add cursors on adjacent lines
-set('n', '<C-A-j>', '1Qj<Cmd>setlocal follow<CR>', { desc = 'MC: add cursor below' })
-set('n', '<C-A-k>', '1Qk<Cmd>setlocal follow<CR>', { desc = 'MC: add cursor above' })
+set('n', '<leader>mj', '1Qj<Cmd>setlocal follow<CR>', { desc = 'MC: add cursor below' })
+set('n', '<leader>mk', '1Qk<Cmd>setlocal follow<CR>', { desc = 'MC: add cursor above' })
 
 -- Toggle a cursor under the current position, or with the mouse
-set('n', '<C-A-q>', 'Q', { desc = 'MC: toggle cursor' })
+set('n', '<leader>mq', 'Q', { desc = 'MC: toggle cursor' })
 set('n', '<C-A-LeftMouse>', '<C-LeftMouse>', { desc = 'MC: toggle cursor (mouse)' })
 
 -- Visual selection -> one cursor per line
-set('x', '<C-A-i>', 'Q', { desc = 'MC: cursor per selected line' })
+set('x', '<leader>mi', 'Q', { desc = 'MC: cursor per selected line' })
 
 -- Move between cursors, delete the current one
-set('n', '<C-A-h>', '[C', { desc = 'MC: previous cursor' })
-set('n', '<C-A-l>', ']C', { desc = 'MC: next cursor' })
-set('n', '<C-A-d>', ']C2Q', { desc = 'MC: delete cursor' })
+set('n', '<leader>mh', '[C', { desc = 'MC: previous cursor' })
+set('n', '<leader>ml', ']C', { desc = 'MC: next cursor' })
+set('n', '<leader>md', ']C2Q', { desc = 'MC: delete cursor' })
 
 -- <Esc> clears the cursors when there are some (same as the default CTRL-L).
 set('n', '<Esc>', function()

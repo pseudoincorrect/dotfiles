@@ -229,6 +229,9 @@ eval "$(zoxide init zsh --cmd z)"
 ########################################################################
 # EDITOR
 export EDITOR=nvim
+# Always run the mise nvim. Without this, zsh can hash the old
+# /usr/local/bin/nvim (0.12, no sudo to remove it) while mise reinstalls nightly.
+nvim() { "$HOME/.local/share/mise/shims/nvim" "$@"; }
 
 ########################################################################
 # ALIASES

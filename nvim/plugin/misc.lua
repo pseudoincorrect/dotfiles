@@ -13,7 +13,6 @@ vim.pack.add {
   gh 'rmagatti/auto-session',
   gh 'gbprod/yanky.nvim',
   gh 'Aasim-A/scrollEOF.nvim',
-  gh 'MeanderingProgrammer/render-markdown.nvim',
   gh 'iamcco/markdown-preview.nvim',
   { src = gh 'lukas-reineke/indent-blankline.nvim', name = 'indent-blankline.nvim' },
   gh 'nvim-pack/nvim-spectre',
@@ -55,19 +54,12 @@ require('yanky').setup {}
 -- Scroll past EOF
 require('scrollEOF').setup {}
 
--- Enhanced markdown rendering (disabled by default, toggle with keymaps)
-require('render-markdown').setup { enabled = false }
-vim.keymap.set('n', '<leader>cmt', '<cmd>RenderMarkdown toggle<cr>', { desc = 'Toggle Render Markdown' })
-vim.keymap.set('n', '<leader>M', '<cmd>RenderMarkdown toggle<cr>', { desc = 'Toggle Render Markdown' })
-vim.keymap.set('n', '<leader>cme', '<cmd>RenderMarkdown enable<cr>', { desc = 'Enable Render Markdown' })
-vim.keymap.set('n', '<leader>cmd', '<cmd>RenderMarkdown disable<cr>', { desc = 'Disable Render Markdown' })
-
 -- Live markdown preview in the browser (mermaid, KaTeX, images)
 vim.g.mkdp_auto_close = 1
 vim.g.mkdp_theme = 'dark'
 vim.g.mkdp_echo_preview_url = 1
 vim.g.mkdp_combine_preview = 1 -- one browser tab that follows the current markdown buffer
-vim.keymap.set('n', '<leader>m', '<cmd>MarkdownPreviewToggle<cr>', { desc = 'Toggle Markdown Preview (browser)' })
+vim.keymap.set('n', '<leader>cm', '<cmd>MarkdownPreviewToggle<cr>', { desc = 'Markdown Preview' })
 
 -- Indentation guides
 require('ibl').setup {}

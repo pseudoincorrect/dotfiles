@@ -8,6 +8,9 @@ vim.pack.add { gh 'echasnovski/mini.nvim' }
 -- Git integration for mini.statusline
 require('mini.git').setup {}
 
+-- Auto-close brackets and quotes in Insert mode: ( gives (), <BS> deletes the pair
+require('mini.pairs').setup {}
+
 -- Surround mappings: saiw) add, sd' delete, sr)' replace, etc.
 require('mini.surround').setup {
   mappings = {

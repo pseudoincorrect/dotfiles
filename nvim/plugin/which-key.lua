@@ -49,7 +49,7 @@ require('which-key').setup {
   spec = {
     { '<leader>c', group = 'Code', mode = { 'n', 'v', 'x' } },
     { '<leader>cs', desc = 'Spelling Suggestions', mode = 'n' },
-    { '<leader>cm', group = 'Markdown', mode = 'n' },
+    { '<leader>m', group = 'Multicursor', mode = { 'n', 'x' } },
     { '<leader>p', group = 'Path', mode = 'n' },
     { '<leader>d', group = 'Surround', mode = { 'n', 'v' } },
     { '<leader>s', group = 'Search', mode = { 'n', 'v', 'x' } },

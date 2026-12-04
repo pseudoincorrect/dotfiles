@@ -15,8 +15,6 @@
     "cmd-[": "agent.prev",
     "cmd-shift-h": {"command": "tab.move", "args": {"by": -1}},
     "cmd-shift-l": {"command": "tab.move", "args": {"by": 1}},
-    "cmd-shift-k": "my-spaces.move_up",
-    "cmd-shift-j": "my-spaces.move_down",
     "cmd-n": "pane.go:left",
     "cmd-p": "layout.toggle:panel",
     "cmd-shift-p": "app.palette",
