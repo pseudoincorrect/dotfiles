@@ -1,3 +1,6 @@
 .DS_Store
 
 .vscode/
+
+# Herdr generates this editor type file in each mod folder
+herdr/app/mods/*/gpui-kit.d.ts

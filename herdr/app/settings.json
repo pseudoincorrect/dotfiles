@@ -4,6 +4,11 @@
       "pane_gaps": "8",
       "space_marks": "letter",
       "sidebar_button": "rail"
+    },
+    "my-layout": {
+      "pane_gaps": "8",
+      "space_marks": "letter",
+      "sidebar_button": "rail"
     }
   },
   "zoom": 1.100000023841858,
