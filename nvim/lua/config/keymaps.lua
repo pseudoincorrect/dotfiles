@@ -79,21 +79,23 @@ function M.setup()
   vim.keymap.set('x', 'R', 'p', { desc = 'Replace selection with yanked text' })
 
   -- Explorer (snacks)
-  vim.keymap.set('n', '<leader>e', function()
+  local function focus_explorer()
     local explorer = Snacks.picker.get({ source = 'explorer' })[1]
     Snacks.explorer.reveal() -- opens the explorer with focus on the list if closed
     if explorer then
       explorer:focus 'list'
     end
-  end, { desc = 'Focus explorer (reveal current file)' })
+  end
+  vim.keymap.set('n', '<leader>e', focus_explorer, { desc = 'Focus explorer (reveal current file)' })
+  vim.keymap.set('n', '<leader>h', focus_explorer, { desc = 'Focus explorer (reveal current file)' })
 
   -- Path copy operations
-  vim.keymap.set('n', '<leader>pr', function()
+  vim.keymap.set('n', '<leader>yr', function()
     local path = vim.fn.expand '%:.'
     vim.fn.setreg('+', path)
     print('Copied relative path: ' .. path)
   end, { desc = 'Copy relative path' })
-  vim.keymap.set('n', '<leader>pa', function()
+  vim.keymap.set('n', '<leader>ya', function()
     local path = vim.fn.expand '%:p'
     vim.fn.setreg('+', path)
     print('Copied absolute path: ' .. path)
@@ -110,17 +112,10 @@ function M.setup()
   -- Map escape in terminal mode to goto normal mode
   vim.keymap.set('t', '<C-y>', '<C-\\><C-n>', { desc = 'Exit terminal mode to normal mode' })
 
-  -- Terminal management
-  vim.keymap.set('n', '<leader>tt', ':term<CR>', { desc = 'Open terminal' })
-  vim.keymap.set('n', '<leader>tv', ':vertical terminal<CR>', { desc = 'Open Vsplit terminal' })
-  -- open a horizontal split terminal
-  vim.keymap.set('n', '<leader>ts', ':horizontal terminal<CR>', { desc = 'Open Split terminal' })
-  vim.keymap.set('n', '<leader>tr', function()
-    local name = vim.fn.input 'Terminal name: '
-    if name ~= '' then
-      vim.cmd('file term://' .. name)
-    end
-  end, { desc = 'Rename terminal' })
+  -- Toggle the explorer on the left
+  vim.keymap.set('n', '<leader>te', function()
+    Snacks.explorer() -- toggles: closes the explorer if it is open
+  end, { desc = 'Toggle explorer' })
 
   -- No yank operations
   vim.keymap.set({ 'n', 'v' }, 'd', '"_d', { desc = 'd no yank' })

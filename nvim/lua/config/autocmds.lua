@@ -66,15 +66,21 @@ function M.setup()
 
   -- Open the explorer on startup, keep focus in the main window
   vim.api.nvim_create_autocmd('VimEnter', {
-    desc = 'Open explorer on startup',
+    desc = 'Open explorer and outline on startup',
     group = vim.api.nvim_create_augroup('explorer-on-start', { clear = true }),
     callback = function()
       vim.schedule(function()
-        Snacks.explorer.open {
-          on_show = function(picker)
-            vim.api.nvim_set_current_win(picker.main)
-          end,
-        }
+        -- `nvim .` already opened the explorer (replace_netrw), and a second
+        -- open closes it (toggle). So open it only when it is not open.
+        if not Snacks.picker.get({ source = 'explorer' })[1] then
+          Snacks.explorer.open {
+            on_show = function(picker)
+              vim.api.nvim_set_current_win(picker.main)
+            end,
+          }
+        end
+        -- Outline on the right, focus stays in the code window
+        require('aerial').open { focus = false }
       end)
     end,
   })

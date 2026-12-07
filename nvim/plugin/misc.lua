@@ -44,6 +44,7 @@ require('auto-session').setup {
       for _, picker in ipairs(Snacks.picker.get { source = 'explorer' }) do
         picker:close()
       end
+      require('aerial').close_all()
     end,
   },
 }
