@@ -38,6 +38,9 @@ require('aerial').setup {
       end,
       desc = 'Focus code',
     },
+    -- Jump to the symbol and focus the code, same as <CR> (default: fold and unfold the tree)
+    ['h'] = 'actions.jump',
+    ['l'] = 'actions.jump',
   },
 }
 

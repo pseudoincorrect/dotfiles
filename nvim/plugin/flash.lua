@@ -5,7 +5,12 @@ end
 
 vim.pack.add { gh 'folke/flash.nvim' }
 
-require('flash').setup {}
+require('flash').setup {
+  -- Lowercase letters (home row first), then digits
+  labels = 'asdfghjklqwertyuiopzxcvbnm0123456789',
+  -- No uppercase labels
+  label = { uppercase = false },
+}
 
 vim.keymap.set({ 'n', 'x', 'o' }, 's', function()
   require('flash').jump()

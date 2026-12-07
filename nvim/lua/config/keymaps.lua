@@ -86,7 +86,6 @@ function M.setup()
       explorer:focus 'list'
     end
   end
-  vim.keymap.set('n', '<leader>e', focus_explorer, { desc = 'Focus explorer (reveal current file)' })
   vim.keymap.set('n', '<leader>h', focus_explorer, { desc = 'Focus explorer (reveal current file)' })
 
   -- Path copy operations

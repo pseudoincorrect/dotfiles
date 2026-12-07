@@ -102,7 +102,7 @@ map(
 -- Find a file or directory and reveal it in the explorer (not open it)
 map(
   'n',
-  '<leader>E',
+  '<leader>e',
   pick('files', {
     title = 'Reveal in Explorer',
     cmd = 'fd',

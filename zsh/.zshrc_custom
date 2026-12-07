@@ -15,12 +15,20 @@ function yazy_cd() {
   rm -f -- "$tmp"
 }
 
-# deduplicate zsh history file
+# deduplicate zsh history file on the command only (not the timestamp), keep the most recent use
+# entries are ": <timestamp>:<duration>;<command>", a multi-line command continues on the next lines
 function history_deduplicate() {
-  local before=$(wc -l <~/.zsh_history)
-  tail -r ~/.zsh_history | awk '!seen[$0]++' | tail -r >~/.zsh_history.tmp && mv ~/.zsh_history.tmp ~/.zsh_history
-  local after=$(wc -l <~/.zsh_history)
-  echo "History deduplication: from $before --> $after lines."
+  local file=~/.zsh_history
+  local before=$(grep -ac '^: [0-9]*:[0-9]*;' $file)
+  LC_ALL=C awk '
+    /^: [0-9]+:[0-9]+;/ { n++; entry[n] = $0; cmd[n] = $0; sub(/^: [0-9]+:[0-9]+;/, "", cmd[n]); next }
+    n { entry[n] = entry[n] "\n" $0; cmd[n] = cmd[n] "\n" $0 }
+    END {
+      for (i = n; i >= 1; i--) if (!seen[cmd[i]]++) keep[i] = 1
+      for (i = 1; i <= n; i++) if (keep[i]) print entry[i]
+    }' $file >$file.tmp && mv $file.tmp $file
+  local after=$(grep -ac '^: [0-9]*:[0-9]*;' $file)
+  echo "History deduplication: from $before --> $after commands."
 }
 
 # Manage docker compose services from ~/docker-services
