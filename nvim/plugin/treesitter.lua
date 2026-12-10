@@ -57,6 +57,15 @@ local function jump_top_function(forward)
     end
     if top then
       local r, c = n:start()
+      -- Put the cursor on the function name when it is on the first line. aerial selects
+      -- a symbol only when the cursor is at or after its name, else it shows the previous one.
+      local name = n:field('name')[1]
+      if name then
+        local nr, nc = name:start()
+        if nr == r then
+          c = nc
+        end
+      end
       starts[#starts + 1] = { r + 1, c }
     end
   end
@@ -78,12 +87,14 @@ local function jump_top_function(forward)
   if target then
     vim.cmd "normal! m'" -- add the jump to the jumplist
     vim.api.nvim_win_set_cursor(0, target)
+    -- Function line at 20% of the window height from the top
+    require('config.keymaps').cursor_line_at_20()
   end
 end
 
-vim.keymap.set('n', '<leader>j', function()
+vim.keymap.set('n', 'm', function()
   jump_top_function(true)
 end, { desc = 'Next top-level function' })
-vim.keymap.set('n', '<leader>k', function()
+vim.keymap.set('n', ',', function()
   jump_top_function(false)
 end, { desc = 'Previous top-level function' })

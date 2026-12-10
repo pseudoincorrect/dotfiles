@@ -1,6 +1,13 @@
 -- Keybinding Configuration
 local M = {}
 
+-- Scroll the view so the cursor line is at 20% of the window height from the top.
+-- Also used by the function jumps (m and , in plugin/treesitter.lua).
+function M.cursor_line_at_20()
+  local offset = math.floor(vim.api.nvim_win_get_height(0) * 0.2)
+  vim.fn.winrestview { topline = math.max(1, vim.fn.line '.' - offset) }
+end
+
 function M.setup()
   -- Window management (Ctrl+w equivalents)
   vim.keymap.set({ 'n', 'i', 'v' }, '<C-S-h>', '<Esc><C-w>h', { desc = 'Move to left window' })
@@ -154,8 +161,7 @@ function M.setup()
   vim.keymap.set('n', 'L', function()
     return vim.wo.wrap and 'L' or '5zl'
   end, { expr = true, desc = 'Scroll right (no wrap)' })
-  vim.keymap.set('n', ',', '<C-u>', { desc = 'Scroll up' })
-  vim.keymap.set('n', 'm', '<C-d>', { desc = 'Scroll down' })
+  vim.keymap.set('n', '<leader>z', M.cursor_line_at_20, { desc = 'Cursor line at 20% from the top' })
 
   -- Jump list
   vim.keymap.set('n', '<leader>o', '<C-o>', { desc = 'Go Back' })
