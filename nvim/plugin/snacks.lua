@@ -8,6 +8,32 @@ vim.pack.add {
   gh 'folke/snacks.nvim',
 }
 
+-- Line count of a file for the explorer, cached by path and mtime.
+-- Returns nil for files that are too big or that cannot be read.
+local line_count_cache = {}
+local function file_line_count(path)
+  local stat = vim.uv.fs_stat(path)
+  if not stat or stat.type ~= 'file' or stat.size > 5 * 1024 * 1024 then
+    return nil
+  end
+  local cached = line_count_cache[path]
+  if cached and cached.mtime == stat.mtime.sec and cached.size == stat.size then
+    return cached.count
+  end
+  local fd = io.open(path, 'rb')
+  if not fd then
+    return nil
+  end
+  local data = fd:read '*a' or ''
+  fd:close()
+  local _, count = data:gsub('\n', '')
+  if #data > 0 and data:sub(-1) ~= '\n' then
+    count = count + 1
+  end
+  line_count_cache[path] = { mtime = stat.mtime.sec, size = stat.size, count = count }
+  return count
+end
+
 require('snacks').setup {
   -- Big file performance optimizations - preserve folds
   bigfile = {
@@ -54,8 +80,28 @@ require('snacks').setup {
           ['<c-/>'] = { 'toggle_help_input', mode = { 'i', 'n' } },
           ['<S-Down>'] = { 'preview_scroll_down', mode = { 'i', 'n' } },
           ['<S-Up>'] = { 'preview_scroll_up', mode = { 'i', 'n' } },
+          ['<c-d>'] = { 'preview_or_list_scroll_down', mode = { 'i', 'n' } },
+          ['<c-u>'] = { 'preview_or_list_scroll_up', mode = { 'i', 'n' } },
         },
       },
+      list = {
+        keys = {
+          ['<c-d>'] = 'preview_or_list_scroll_down',
+          ['<c-u>'] = 'preview_or_list_scroll_up',
+        },
+      },
+    },
+    actions = {
+      -- <c-d>/<c-u>: scroll the preview when it shows, else scroll the list
+      -- (the explorer preview is hidden at start)
+      preview_or_list_scroll_down = function(picker)
+        local action = picker.layout:is_hidden 'preview' and 'list_scroll_down' or 'preview_scroll_down'
+        Snacks.picker.actions[action](picker)
+      end,
+      preview_or_list_scroll_up = function(picker)
+        local action = picker.layout:is_hidden 'preview' and 'list_scroll_up' or 'preview_scroll_up'
+        Snacks.picker.actions[action](picker)
+      end,
     },
     sources = {
       -- Show the picker at once, not after the first `fd` results.
@@ -69,7 +115,8 @@ require('snacks').setup {
         hidden = true,
         ignored = true,
         exclude = { '.git', '.DS_Store', 'thumbs.db', '.null-ls_*' },
-        -- Default file format, plus a pin mark and the tag index for files tagged in grapple
+        -- Default file format, plus a pin mark and the tag index for files tagged in grapple,
+        -- and the line count of the file at the right edge
         format = function(item, picker)
           local ret = Snacks.picker.format.file(item, picker)
           if item.dir then
@@ -85,6 +132,20 @@ require('snacks').setup {
             table.insert(ret, 1, {
               col = 0,
               virt_text = { { pin .. ' ' .. index .. ' ', 'Comment' } },
+              virt_text_pos = 'right_align',
+              hl_mode = 'combine',
+            })
+          end
+          -- Insert last at index 1, so it is the first right_align extmark: the right edge.
+          -- Fixed width, so the pins and the git status stay in their columns.
+          local count = file_line_count(item.file)
+          if count then
+            table.insert(ret, 1, {
+              col = 0,
+              -- 3287 -> 3k, 12666 -> 12k
+              virt_text = {
+                { ('%4s '):format(count < 1000 and count or math.floor(count / 1000) .. 'k'), 'SnacksPickerDimmed' },
+              },
               virt_text_pos = 'right_align',
               hl_mode = 'combine',
             })

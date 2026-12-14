@@ -9,8 +9,36 @@ vim.pack.add {
 }
 
 -- Install parsers (async)
-local parsers = { 'bash', 'c', 'diff', 'go', 'html', 'json', 'lua', 'luadoc', 'markdown', 'markdown_inline', 'python', 'query', 'sql', 'vim', 'vimdoc', 'yaml' }
+local parsers = {
+  'bash',
+  'c',
+  'diff',
+  'go',
+  'gotmpl',
+  'helm',
+  'html',
+  'json',
+  'lua',
+  'luadoc',
+  'markdown',
+  'markdown_inline',
+  'python',
+  'query',
+  'sql',
+  'vim',
+  'vimdoc',
+  'yaml',
+}
 require('nvim-treesitter.install').install(parsers)
+
+-- YAML Go templates (foo.yml.tpl): Neovim detects `.tpl` as smarty. The helm parser
+-- highlights the `{{ }}` template actions and injects yaml in the rest of the file.
+vim.filetype.add {
+  pattern = {
+    ['.*%.ya?ml%.tpl'] = 'helm',
+    ['.*%.ya?ml%.gotmpl'] = 'helm',
+  },
+}
 
 -- Enable treesitter highlighting and indentation for all filetypes with a parser
 vim.api.nvim_create_autocmd('FileType', {
