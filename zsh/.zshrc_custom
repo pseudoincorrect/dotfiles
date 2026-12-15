@@ -176,6 +176,14 @@ EOF
   esac
 }
 
+# run pi in the srt sandbox (rules: ~/.srt-settings.json)
+# srt sets TMPDIR=/tmp/claude in the sandbox but does not create it
+# mise gets a throwaway cache because the sandbox cannot write to the real one
+function spi() {
+  mkdir -p /tmp/claude/mise-cache
+  MISE_CACHE_DIR=/tmp/claude/mise-cache srt -- pi "$@"
+}
+
 ########################################################################
 # HISTORY
 HISTSIZE=10000

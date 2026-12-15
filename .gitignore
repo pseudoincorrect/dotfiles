@@ -4,3 +4,5 @@
 
 # Herdr generates this editor type file in each mod folder
 herdr/app/mods/*/gpui-kit.d.ts
+pi/agent/sessions/
+pi/agent/auth.json
