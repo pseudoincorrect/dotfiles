@@ -184,6 +184,36 @@ function spi() {
   MISE_CACHE_DIR=/tmp/claude/mise-cache srt -- pi "$@"
 }
 
+# show OpenRouter remaining credits and usage for the pi API key
+function llm-usage() {
+  local auth=${PI_AUTH_FILE:-~/.pi/agent/auth.json}
+  local key credits keyinfo
+  key=$(jq -r '.openrouter.key // empty' "$auth" 2>/dev/null)
+  [[ -n $key ]] || { echo "llm-usage: no OpenRouter key in $auth" >&2; return 1 }
+
+  credits=$(curl -fsS -H "Authorization: Bearer $key" https://openrouter.ai/api/v1/credits) || {
+    echo "llm-usage: failed to fetch credits" >&2; return 1
+  }
+  keyinfo=$(curl -fsS -H "Authorization: Bearer $key" https://openrouter.ai/api/v1/key) || {
+    echo "llm-usage: failed to fetch key info" >&2; return 1
+  }
+
+  jq -rn --argjson c "$credits" --argjson k "$keyinfo" '
+    ($c.data) as $c | ($k.data) as $k |
+    def money(x): "$" + (x * 100 | round / 100 | tostring);
+    "Account",
+    "  total credits : \(money($c.total_credits))",
+    "  total usage   : \(money($c.total_usage))",
+    "  remaining     : \(money($c.total_credits - $c.total_usage))",
+    "Key",
+    (if $k.limit == null then "  limit         : none"
+     else "  limit         : \(money($k.limit))  (remaining \(money($k.limit_remaining)))" end),
+    "  usage total   : \(money($k.usage))",
+    "  usage monthly : \(money($k.usage_monthly // 0))",
+    "  usage daily   : \(money($k.usage_daily // 0))"
+  '
+}
+
 ########################################################################
 # HISTORY
 HISTSIZE=10000
@@ -273,6 +303,7 @@ alias "vim"="nvim"
 # Git
 alias "sq"="git-squid"
 # AI
+alias "pi"="spi" # run pi sandboxed (see spi above)
 alias "danger"="claude --dangerously-skip-permissions"
 alias "plan"="claude --permission-mode plan"
 alias "st"="set_terminal_title"

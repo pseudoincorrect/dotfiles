@@ -224,16 +224,6 @@ vim.api.nvim_create_autocmd('WinResized', {
   end,
 })
 
--- Focus the outline, open it first if it is closed
-vim.keymap.set('n', '<leader>l', function()
-  local aerial = require 'aerial'
-  if aerial.is_open() then
-    aerial.focus()
-  else
-    aerial.open { focus = true }
-  end
-end, { desc = 'Focus outline' })
-
 -- Toggle the outline, the focus stays in the code
 vim.keymap.set('n', '<leader>to', function()
   require('aerial').toggle { focus = false }

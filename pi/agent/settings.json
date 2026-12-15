@@ -1,7 +1,7 @@
 {
   "lastChangelogVersion": "1.10.0",
   "defaultProvider": "openrouter",
-  "defaultModel": "moonshotai/kimi-k2.7-code",
+  "defaultModel": "deepseek/deepseek-v4.1-flash-1214",
   "hideThinkingBlock": true,
   "compaction": {
     "enabled": false

@@ -2,15 +2,80 @@
  * Two-line status bar for Pi.
  *
  * Line 1: directory path | git branch
- * Line 2: model | thinking level | mode (auto/manual/plan) | context usage | cost | session duration
+ * Line 2: model | thinking level | mode (auto/manual/plan) | context usage | cost | credit | session duration
  *
  * Also provides `/mode [auto|manual|plan]` to switch the permission mode.
  */
 
-import { isAbsolute, relative, resolve, sep } from "node:path";
+import { readFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
 import { isToolCallEventType } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth } from "@earendil-works/pi-tui";
+
+type CreditInfo = {
+	limit: number | null;
+	remaining: number | null;
+	accountRemaining: number | null;
+};
+
+const CREDIT_REFRESH_MS = 60_000;
+
+async function loadOpenRouterKey(): Promise<string | null> {
+	const authPath =
+		process.env.PI_AUTH_FILE ?? join(process.env.HOME || homedir(), ".pi", "agent", "auth.json");
+	try {
+		const raw = await readFile(authPath, "utf8");
+		const parsed = JSON.parse(raw) as { openrouter?: { key?: unknown } };
+		const key = parsed.openrouter?.key;
+		return typeof key === "string" && key ? key : null;
+	} catch {
+		return null;
+	}
+}
+
+async function fetchOpenRouterCredits(): Promise<CreditInfo | null> {
+	const key = await loadOpenRouterKey();
+	if (!key) return null;
+
+	const headers = { Authorization: `Bearer ${key}` };
+	try {
+		const [keyRes, creditsRes] = await Promise.all([
+			fetch("https://openrouter.ai/api/v1/key", { headers, signal: AbortSignal.timeout(10_000) }),
+			fetch("https://openrouter.ai/api/v1/credits", { headers, signal: AbortSignal.timeout(10_000) }),
+		]);
+
+		if (!keyRes.ok) return null;
+		const keyJson = (await keyRes.json()) as {
+			data?: { limit?: number | null; limit_remaining?: number | null };
+		};
+		const keyData = keyJson.data;
+		if (!keyData) return null;
+
+		let accountRemaining: number | null = null;
+		if (creditsRes.ok) {
+			const creditsJson = (await creditsRes.json()) as {
+				data?: { total_credits?: number; total_usage?: number };
+			};
+			const c = creditsJson.data;
+			if (typeof c?.total_credits === "number" && typeof c?.total_usage === "number") {
+				accountRemaining = c.total_credits - c.total_usage;
+			}
+		}
+
+		const limit = typeof keyData.limit === "number" ? keyData.limit : null;
+		const remaining = typeof keyData.limit_remaining === "number" ? keyData.limit_remaining : null;
+		if (limit == null && remaining == null && accountRemaining == null) return null;
+		return { limit, remaining, accountRemaining };
+	} catch {
+		return null;
+	}
+}
+
+function formatMoney(value: number): string {
+	return `$${value.toFixed(2)}`;
+}
 
 function formatPath(cwd: string): string {
 	const home = process.env.HOME || process.env.USERPROFILE;
@@ -36,15 +101,11 @@ function formatTokens(count: number): string {
 }
 
 function formatDuration(ms: number): string {
-	const totalSeconds = Math.max(0, Math.floor(ms / 1000));
-	if (totalSeconds < 60) return `${totalSeconds}s`;
+	const totalMinutes = Math.max(0, Math.floor(ms / 60_000));
+	if (totalMinutes < 60) return `${totalMinutes}m`;
 
-	const minutes = Math.floor(totalSeconds / 60);
-	const seconds = totalSeconds % 60;
-	if (minutes < 60) return `${minutes}m ${String(seconds).padStart(2, "0")}s`;
-
-	const hours = Math.floor(minutes / 60);
-	const remainingMinutes = minutes % 60;
+	const hours = Math.floor(totalMinutes / 60);
+	const remainingMinutes = totalMinutes % 60;
 	if (hours < 24) return `${hours}h ${String(remainingMinutes).padStart(2, "0")}m`;
 
 	const days = Math.floor(hours / 24);
@@ -148,6 +209,8 @@ export default function (pi: ExtensionAPI) {
 	const fallbackStart = Date.now();
 	let currentMode: PermissionMode = "auto";
 	let requestFooterRender: (() => void) | undefined;
+	let creditInfo: CreditInfo | null = null;
+	let creditFetching = false;
 
 	function setMode(mode: PermissionMode, ctx?: ExtensionContext, persist = true): void {
 		currentMode = mode;
@@ -220,12 +283,26 @@ export default function (pi: ExtensionAPI) {
 			const unsubscribe = footerData.onBranchChange(() => tui.requestRender());
 			const timer = setInterval(() => tui.requestRender(), 1000);
 
+			const refreshCredits = async () => {
+				if (creditFetching) return;
+				creditFetching = true;
+				const next = await fetchOpenRouterCredits();
+				creditFetching = false;
+				if (next !== creditInfo) {
+					creditInfo = next;
+					tui.requestRender();
+				}
+			};
+			void refreshCredits();
+			const creditTimer = setInterval(refreshCredits, CREDIT_REFRESH_MS);
+
 			const sep = () => theme.fg("dim", "  │  ");
 
 			return {
 				dispose() {
 					unsubscribe();
 					clearInterval(timer);
+					clearInterval(creditTimer);
 					if (requestFooterRender) requestFooterRender = undefined;
 				},
 				invalidate() {},
@@ -289,6 +366,25 @@ export default function (pi: ExtensionAPI) {
 					const cost = totalCost(ctx.sessionManager.getEntries());
 					const costText = theme.fg("dim", "cost:") + theme.fg(cost > 0 ? "text" : "muted", `$${cost.toFixed(3)}`);
 
+					let creditText: string | null = null;
+					if (creditInfo) {
+						const remaining = creditInfo.limit != null ? creditInfo.remaining : creditInfo.accountRemaining;
+						if (remaining != null) {
+							const ratio = creditInfo.limit ? remaining / creditInfo.limit : null;
+							const creditColor =
+								remaining <= 0
+									? "error"
+									: ratio != null && ratio < 0.2
+										? "warning"
+										: "text";
+							const value =
+								creditInfo.limit != null
+									? `${formatMoney(remaining)}/${formatMoney(creditInfo.limit)}`
+									: formatMoney(remaining);
+							creditText = theme.fg("dim", "credit:") + theme.fg(creditColor, value);
+						}
+					}
+
 					const header = ctx.sessionManager.getHeader();
 					const startedAt = header?.timestamp ? Date.parse(header.timestamp) : Number.NaN;
 					const startMs = Number.isFinite(startedAt) ? startedAt : fallbackStart;
@@ -301,8 +397,9 @@ export default function (pi: ExtensionAPI) {
 						modeText,
 						contextText,
 						costText,
+						creditText,
 						durationText,
-					].join(sep());
+					].filter((part): part is string => part != null).join(sep());
 
 					return [
 						truncateToWidth(line1Parts.join(""), width, theme.fg("dim", "…")),

@@ -15,6 +15,11 @@ function M.setup()
   vim.keymap.set({ 'n', 'i', 'v' }, '<C-S-k>', '<Esc><C-w>k', { desc = 'Move to up window' })
   vim.keymap.set({ 'n', 'i', 'v' }, '<C-S-l>', '<Esc><C-w>l', { desc = 'Move to right window' })
 
+  vim.keymap.set('n', '<leader>h', '<C-w>h', { desc = 'Move to left window' })
+  vim.keymap.set('n', '<leader>j', '<C-w>j', { desc = 'Move to lower window' })
+  vim.keymap.set('n', '<leader>k', '<C-w>k', { desc = 'Move to upper window' })
+  vim.keymap.set('n', '<leader>l', '<C-w>l', { desc = 'Move to right window' })
+
   vim.keymap.set('n', '<leader>wh', '<C-w>h', { desc = 'Move to left window' })
   vim.keymap.set('n', '<leader>wj', '<C-w>j', { desc = 'Move to lower window' })
   vim.keymap.set('n', '<leader>wk', '<C-w>k', { desc = 'Move to upper window' })
@@ -84,16 +89,6 @@ function M.setup()
 
   -- Visual mode R acts as replace with yanked text
   vim.keymap.set('x', 'R', 'p', { desc = 'Replace selection with yanked text' })
-
-  -- Explorer (snacks)
-  local function focus_explorer()
-    local explorer = Snacks.picker.get({ source = 'explorer' })[1]
-    Snacks.explorer.reveal() -- opens the explorer with focus on the list if closed
-    if explorer then
-      explorer:focus 'list'
-    end
-  end
-  vim.keymap.set('n', '<leader>h', focus_explorer, { desc = 'Focus explorer (reveal current file)' })
 
   -- Path copy operations
   vim.keymap.set('n', '<leader>yr', function()
