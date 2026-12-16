@@ -13,20 +13,20 @@
 //   y                  copy the selection and exit
 //   escape             leave visual, else exit; q exits
 //
-// Search and e/b read the text with `hc read` and maps it to selection rows: hc joins
-// soft-wrapped rows into one line, so a line takes ceil(width / cols) rows.
-// The core and the view can keep different amounts of history, so the rows
-// are counted from the bottom: terminal.select_all ends on the last cell that
-// is not blank, and that is the end of the last line of text.
+// Search and e/b read the attached view with terminalRows, which uses the same
+// cell coordinates as the selection and does not touch it or subscribe to
+// output, so reading the text never redraws the window.
 //
 // Herdr runs commands after the call returns, so a selection read right after
 // run() is stale. A move in normal mode is an adjust_selection (Herdr clamps it
 // and scrolls the view); when the new selection arrives, settle() shrinks it
-// back to one cell at its moving end.
+// back to one cell at its moving end. Jumps (search, e/b) use terminal.select
+// with an exact `to`, one command and one redraw instead of walking there with
+// adjust_selection.
 
 import { View, div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { checking, closeOverlay, focused, hc, notify, panes, props, run, terminals, theme } from "herdr";
+import { checking, closeOverlay, focused, notify, props, run, terminalRows, terminals, theme } from "herdr";
 
 const MOVES = {
   h: "left", left: "left",
@@ -42,33 +42,40 @@ const CTRL_MOVES = { u: "page_up", b: "page_up", d: "page_down", f: "page_down" 
 const same = (a, b) => a && b && a.row === b.row && a.col === b.col;
 const before = (a, b) => a.row < b.row || (a.row === b.row && a.col < b.col);
 
-// Terminal cells of one code point: 2 for wide (CJK, emoji), else 1.
-function cells(cp) {
-  return (cp >= 0x1100 && cp <= 0x115f) || (cp >= 0x2e80 && cp <= 0xa4cf) ||
-    (cp >= 0xac00 && cp <= 0xd7a3) || (cp >= 0xf900 && cp <= 0xfaff) ||
-    (cp >= 0xfe30 && cp <= 0xfe4f) || (cp >= 0xff00 && cp <= 0xff60) ||
-    (cp >= 0xffe0 && cp <= 0xffe6) || (cp >= 0x1f300 && cp <= 0x1faff) ||
-    (cp >= 0x20000 && cp <= 0x3fffd) ? 2 : 1;
-}
-
-// The text as lines of {ch, row, col}: hc joins soft-wrapped rows, so a line
-// takes ceil(width / cols) rows. Rows start at 0; `rows` is how many there are.
-function layout(text, cols) {
-  const lines = text.split("\n").map((l) => l.trimEnd());
-  while (lines.length && !lines[lines.length - 1]) lines.pop();
-  const out = [];
-  let row = 0;
-  for (const line of lines) {
-    const chars = [];
-    let width = 0;
-    for (const ch of Array.from(line)) {
-      chars.push({ ch, row: row + Math.floor(width / cols), col: width % cols });
-      width += cells(ch.codePointAt(0));
+// The visible text as lines of {ch, row, col}: soft-wrapped rows are joined,
+// every cell already carries the coordinates a selection uses. Reads in
+// batches of at most 128 rows and never changes the selection.
+function readLines(term) {
+  let batch = terminalRows(term, 0, 128);
+  if (!batch) return [];
+  const total = batch.total;
+  const lines = [];
+  let from = 0;
+  let prevWrapped = false;
+  while (batch && from < total) {
+    for (let i = 0; i < batch.rows.length; i++) {
+      const r = batch.rows[i];
+      const chars = [];
+      let col = 0;
+      for (const c of r.cells) {
+        const text = c.text || " ";
+        for (const ch of Array.from(text)) chars.push({ ch, row: from + i, col });
+        col += c.wide ? 2 : 1;
+      }
+      if (prevWrapped && lines.length) lines[lines.length - 1].push(...chars);
+      else lines.push(chars);
+      prevWrapped = r.wrapped;
     }
-    out.push(chars);
-    row += Math.max(1, Math.ceil(width / cols));
+    if (!batch.rows.length) break;
+    from += batch.rows.length;
+    if (from < total) batch = terminalRows(term, from, Math.min(128, total - from));
+    else batch = null;
   }
-  return { lines: out, rows: row };
+  for (const chars of lines) {
+    while (chars.length && /\s/.test(chars[chars.length - 1].ch)) chars.pop();
+  }
+  while (lines.length && !lines[lines.length - 1].length) lines.pop();
+  return lines;
 }
 
 const cell = (c) => ({ row: c.row, col: c.col });
@@ -115,8 +122,7 @@ export default class CopyMode extends View {
     this.vend = null; // visual: the moving end, when known (else read it)
     this.settling = false;
     this.input = null; // the query while it is typed, else null
-    this.searching = false; // a text read is running
-    this.text = null; // the last read: { lines, at }
+    this.moves = 0; // invalidates the timer from an older move
     this.query = "";
     this.status = ""; // "3/12", "no match", ...
     this.handle = cx.focus_handle();
@@ -170,14 +176,18 @@ export default class CopyMode extends View {
     this.vend = null;
     this.cmd("terminal.adjust_selection", { direction });
     // A move at the edge changes nothing, so no live update comes: check again.
-    cx.timer.after(150, (cx) => {
+    // Only the newest move's timer looks, and it never notifies: a real
+    // selection change already re-rendered the window.
+    const id = ++this.moves;
+    cx.timer.after(150, () => {
+      if (id !== this.moves) return;
       this.settle(true);
       if (this.mode !== "normal" && !this.vend) this.vend = this.selection()?.end ?? null;
-      cx.notify();
     });
   }
 
   visual(mode) {
+    this.moves++;
     if (this.mode === mode) {
       this.mode = "normal";
       if (this.cur) this.cmd("terminal.select", { at: this.cur });
@@ -197,90 +207,31 @@ export default class CopyMode extends View {
     return this.vend ?? this.selection()?.end ?? null;
   }
 
-  // Poll the selection until `ok(selection)`, for at most 1.5 s.
-  async waitSelection(cx, ok) {
-    for (let i = 0; i < 60; i++) {
-      const s = this.selection();
-      if (s && ok(s)) return s;
-      await cx.sleep(25);
-    }
-    return null;
-  }
-
-  // Read the text, with rows as the selection counts them. A read stays good
-  // for 2 s, so quick e/b presses do not read again. select_all changes the
-  // selection: after it, the selection is back on the cursor, or in visual on
-  // the anchor alone (this.vend is then the anchor).
-  async grid(cx) {
-    if (this.text && Date.now() - this.text.at < 2000) return this.text.lines;
-    const from = this.here();
-    const old = this.selection();
-    const cols = terminals().find((t) => t.address === this.term)?.cols ?? 80;
-    // No history on the alternate screen (vim, less): read only the screen.
-    const pane = panes().find((p) => p.terminal === this.term);
-    const lines = pane && pane.scroll === null ? "0" : "1000000";
-    this.cmd("terminal.select_all");
-    const r = JSON.parse((await hc(["read", this.term, "--lines", lines, "--json"])).stdout);
-    // Wait for select_all to arrive: the selection changes. It goes from
-    // the first to the last cell that is not blank.
-    let all = null;
-    let changed = false;
-    for (let i = 0; i < 60 && !changed; i++) {
-      all = this.selection();
-      changed = !!all && !(old && same(all.start, old.start) && same(all.end, old.end));
-      if (!changed) await cx.sleep(25);
-    }
-    if (!changed) throw new Error(`select_all ${JSON.stringify(all)}`);
-    // Put the selection back: the cursor, or the anchor of visual.
-    if (this.mode === "normal") {
-      this.cmd("terminal.select", { at: from });
-    } else {
-      const a = this.anchor;
-      this.cmd("terminal.select", { at: a, mode: this.mode === "line" ? "line" : "cell" });
-      const s = await this.waitSelection(cx, (s) => this.mode === "line"
-        ? s.start.row === a.row && s.end.row === a.row
-        : same(s.start, a) && same(s.end, a));
-      if (!s) throw new Error("selection did not come back");
-      this.vend = s.end;
-    }
-    const last = before(all.end, all.start) ? all.start : all.end;
-
-    const lay = layout(r.text ?? "", cols);
-    const shift = last.row - (lay.rows - 1);
-    const shifted = lay.lines
-      .map((chars) => chars.map((c) => ({ ch: c.ch, row: c.row + shift, col: c.col })).filter((c) => c.row >= 0))
-      .filter((chars) => chars.length);
-    this.text = { lines: shifted, at: Date.now() };
-    return shifted;
+  // Read the text, with rows as the selection counts them. terminalRows reads
+  // the view without moving the selection, so nothing here redraws or scrolls.
+  grid() {
+    return readLines(this.term);
   }
 
   // Run `job(lines, from)` on the text; it returns the cell to go to, or null.
-  withText(cx, job) {
+  withText(job) {
     const from = this.here();
-    if (!from || this.searching) return;
-    this.searching = true;
-    cx.spawn(async (cx) => {
-      try {
-        const lines = await this.grid(cx);
-        // In visual, select_all moved the end to the anchor: go back if no target.
-        const to = job(lines, from) ?? (this.mode === "normal" ? null : from);
-        if (to && this.mode === "normal") this.goTo(to);
-        else if (to) await this.goVisual(to, cx);
-      } catch (err) {
-        this.status = `failed: ${err?.message ?? err}`;
-      } finally {
-        this.searching = false;
-        cx.notify();
-      }
-    });
+    if (!from) return;
+    try {
+      const lines = this.grid();
+      const to = job(lines, from);
+      if (!to) return;
+      if (this.mode === "normal") this.goTo(to);
+      else this.goVisual(to);
+    } catch (err) {
+      this.status = `failed: ${err?.message ?? err}`;
+    }
   }
 
   // Go to the next match of this.query (`reverse`: the previous one), cyclic.
-  search(reverse, cx) {
+  search(reverse) {
     if (!this.query) return;
-    this.text = null; // a search always reads the text again
-    this.status = "searching…";
-    this.withText(cx, (lines, from) => {
+    this.withText((lines, from) => {
       const found = findMatches(lines, this.query);
       if (!found.length) {
         this.status = `no match: ${this.query}`;
@@ -297,8 +248,8 @@ export default class CopyMode extends View {
   }
 
   // vim E (`back` false: end of the next WORD) and B (start of the WORD).
-  word(back, cx) {
-    this.withText(cx, (lines, from) => {
+  word(back) {
+    this.withText((lines, from) => {
       const words = findWords(lines);
       if (!back) return words.find((w) => before(from, w.end))?.end ?? null;
       for (let j = words.length - 1; j >= 0; j--) if (before(words[j].start, from)) return words[j].start;
@@ -306,42 +257,27 @@ export default class CopyMode extends View {
     });
   }
 
-  // Normal mode: put the cursor on `to`.
+  // Normal mode: put the cursor on `to`. With `to` the view follows the exact
+  // moving end, and both endpoints are the same cell: one command, one redraw.
   goTo(to) {
+    this.moves++;
     this.settling = false;
     this.cur = to;
-    this.cmd("terminal.select", { at: to });
-    // select does not scroll: one step away and back makes the view follow.
-    const [a, b] = to.col > 0 ? ["left", "right"] : ["right", "left"];
-    this.cmd("terminal.adjust_selection", { direction: a });
-    this.cmd("terminal.adjust_selection", { direction: b });
+    this.cmd("terminal.select", { at: to, to });
   }
 
-  // Visual: move the end to `to`. Only adjust_selection moves the end and
-  // keeps the anchor. Go up or down to the row, read where the end is, then go
-  // left or right in that row (line_start can mean the start of a wrapped line).
-  async goVisual(to, cx) {
-    const from = this.here();
+  // Visual: move the end to `to`, keeping the anchor. `to` sets both exact
+  // endpoints in one command and scrolls the view there, instead of walking
+  // there with hundreds of adjust_selection commands.
+  goVisual(to) {
+    const from = this.anchor ?? this.here();
     if (!from) return;
-    const dr = to.row - from.row;
-    for (let i = 0; i < Math.min(Math.abs(dr), 5000); i++) {
-      this.cmd("terminal.adjust_selection", { direction: dr < 0 ? "up" : "down" });
-    }
-    let end = from;
-    if (dr !== 0) {
-      const s = await this.waitSelection(cx, (s) => s.end.row === to.row);
-      if (!s) throw new Error("the selection did not move");
-      end = s.end;
-    }
-    if (this.mode === "line") {
-      this.vend = end;
-      return;
-    }
-    const dc = to.col - end.col;
-    for (let i = 0; i < Math.abs(dc); i++) {
-      this.cmd("terminal.adjust_selection", { direction: dc < 0 ? "left" : "right" });
-    }
+    this.moves++;
     this.vend = to;
+    this.cmd("terminal.select", {
+      at: from, to,
+      mode: this.mode === "line" ? "line" : "cell",
+    });
   }
 
   onSearchKey(e, cx) {
@@ -351,7 +287,8 @@ export default class CopyMode extends View {
     } else if (k === "enter") {
       if (this.input) this.query = this.input;
       this.input = null;
-      this.search(false, cx);
+      this.search(false);
+      cx.notify();
       return;
     } else if (k === "backspace") {
       if (!this.input) this.input = null;
@@ -373,6 +310,7 @@ export default class CopyMode extends View {
     const ctrl = e.modifiers.control;
     cx.stop_propagation();
     if (this.input !== null) return this.onSearchKey(e, cx);
+    const redraw = this.status !== "" || this.pendingG;
     this.status = "";
 
     if (k === "/" && !ctrl) {
@@ -381,12 +319,13 @@ export default class CopyMode extends View {
       return cx.notify();
     }
     if ((k === "n" || k === "N") && !ctrl) {
-      this.search(k === "N", cx);
+      this.search(k === "N");
       return cx.notify();
     }
     if (k === "escape") {
       if (this.mode === "normal") return this.exit();
       const end = this.here();
+      this.moves++;
       this.mode = "normal";
       this.cur = end ?? this.cur;
       if (this.cur) this.cmd("terminal.select", { at: this.cur });
@@ -401,7 +340,7 @@ export default class CopyMode extends View {
       this.pendingG = !this.pendingG;
       return cx.notify();
     } else if (k === "e" || k === "b") {
-      this.word(k === "b", cx);
+      this.word(k === "b");
     } else if (MOVES[k]) {
       this.move(MOVES[k], cx);
     } else if (k === "v") {
@@ -414,7 +353,9 @@ export default class CopyMode extends View {
       return this.exit();
     }
     this.pendingG = false;
-    cx.notify();
+    // Moves change the selection, which already re-renders; only notify to
+    // clear an old status or the pending-g indicator.
+    if (redraw) cx.notify();
   }
 
   render(cx) {

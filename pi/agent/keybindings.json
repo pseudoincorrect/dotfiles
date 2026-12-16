@@ -1,0 +1,16 @@
+{
+  "$schema": "https://pi.dev/schemas/keybindings.schema.json",
+  "tui.editor.deleteCharBackward": ["backspace", "shift+backspace", "ctrl+h"],
+  "tui.editor.cursorUp": ["up", "ctrl+p"],
+  "tui.editor.cursorDown": ["down", "ctrl+n"],
+  "tui.input.submit": ["enter", "ctrl+m"],
+  "tui.select.up": ["up", "ctrl+p"],
+  "tui.select.down": ["down", "ctrl+n"],
+  "tui.editor.cursorLineStart": ["home", "ctrl+a"],
+  "tui.editor.cursorLineEnd": ["end", "ctrl+e"],
+  "tui.editor.deleteWordBackward": ["ctrl+w", "alt+backspace"],
+  "tui.editor.deleteToLineStart": ["ctrl+u"],
+  "app.model.cycleForward": [],
+  "app.session.togglePath": [],
+  "app.session.toggleNamedFilter": []
+}
