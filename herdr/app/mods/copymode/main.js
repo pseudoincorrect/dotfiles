@@ -2,12 +2,14 @@
 // keys.json: "terminal": { "cmd-e": "mod.open:copymode" }.
 //
 // The popup takes the keyboard. The cursor is a one-cell terminal selection.
+// The popup covers the terminal, to draw a cross hair on the cursor's row and
+// column; geometry.js finds the cells. A click exits, the wheel scrolls.
 //   h j k l / arrows   move
-//   0 ^ $              line start / line end
-//   gg G               top of the history / bottom
+//   0 ^ $              line start / last character of the line
+//   gg G               top of the history / last character of the text
 //   ctrl-u ctrl-d      page up / page down (also ctrl-b ctrl-f)
 //   v V                visual (cell / line), again: back to normal
-//   e b                end of the next WORD / start of the WORD (vim E B)
+//   e b                next / previous edge (first or last character) of a WORD
 //   /                  search (smart case), enter: go to the next match
 //   n N                next / previous match, cyclic
 //   y                  copy the selection and exit
@@ -20,13 +22,27 @@
 // Herdr runs commands after the call returns, so a selection read right after
 // run() is stale. A move in normal mode is an adjust_selection (Herdr clamps it
 // and scrolls the view); when the new selection arrives, settle() shrinks it
-// back to one cell at its moving end. Jumps (search, e/b) use terminal.select
+// back to one cell at its moving end. Jumps (search, e/b, h/l) use terminal.select
 // with an exact `to`, one command and one redraw instead of walking there with
 // adjust_selection.
 
 import { View, div } from "gpui-kit";
-import { h_flex } from "gpui-base";
-import { checking, closeOverlay, focused, notify, props, run, terminalRows, terminals, theme } from "herdr";
+import { h_flex, v_flex } from "gpui-base";
+import { checking, closeOverlay, focused, notify, panes, props, run, settings, terminalRows, terminals, theme } from "herdr";
+import { paneGrid, readSplits } from "./geometry.js";
+
+// The popup's box, as in mod.json: a share of the window's width, centered, and
+// the top in px. Herdr keeps a popup 8 px from the window's edges, so a popup of
+// the full size would move.
+const SHARE = 0.985, TOP = 40, EDGE = 8;
+
+// The window's size and the popup's box, in px at zoom 1.
+function popupBox() {
+  const zoom = /** @type {any} */ (settings()).zoom;
+  const { width, height } = window.viewport_size();
+  const left = Math.max((width * (1 - SHARE)) / 2, EDGE) / zoom;
+  return { zoom, left, w: width / zoom - 2 * left, h: (height - EDGE) / zoom - TOP };
+}
 
 const MOVES = {
   h: "left", left: "left",
@@ -34,9 +50,9 @@ const MOVES = {
   k: "up", up: "up",
   l: "right", right: "right",
   "0": "line_start", "^": "line_start", home: "line_start",
-  $: "line_end", end: "line_end",
-  G: "end",
 };
+// Herdr's line_end and end go to the last column, which can be far from the text.
+const TEXT_ENDS = { $: "row", end: "row", G: "text" };
 const CTRL_MOVES = { u: "page_up", b: "page_up", d: "page_down", f: "page_down" };
 
 const same = (a, b) => a && b && a.row === b.row && a.col === b.col;
@@ -79,6 +95,30 @@ function readLines(term) {
 }
 
 const cell = (c) => ({ row: c.row, col: c.col });
+
+// The next cell with text after `from` (`back`: before it), on its row or on a
+// later one: where adjust_selection right / left goes. Null at the end of the
+// text, undefined when the terminal has no view.
+function nextCell(term, from, back) {
+  const total = terminalRows(term, from.row, 1)?.total;
+  if (total === undefined) return undefined;
+  const size = 32;
+  for (let row = from.row; row >= 0 && row < total; row += back ? -size : size) {
+    const first = back ? Math.max(0, row - size + 1) : row;
+    const rows = terminalRows(term, first, Math.min(size, total - first))?.rows ?? [];
+    const found = [];
+    rows.forEach((r, i) => {
+      let col = 0;
+      for (const c of r.cells) {
+        const at = { row: first + i, col };
+        if (c.text && (back ? before(at, from) : before(from, at))) found.push(at);
+        col += c.wide ? 2 : 1;
+      }
+    });
+    if (found.length) return back ? found[found.length - 1] : found[0];
+  }
+  return null;
+}
 
 // Every match of `query` (smart case), as cells, in order.
 function findMatches(lines, query) {
@@ -124,11 +164,14 @@ export default class CopyMode extends View {
     this.input = null; // the query while it is typed, else null
     this.moves = 0; // invalidates the timer from an older move
     this.query = "";
+    this.wheel = 0; // the part of a line the wheel has not scrolled yet
     this.status = ""; // "3/12", "no match", ...
     this.handle = cx.focus_handle();
     if (checking()) return;
 
     this.term = focused()?.terminal;
+    this.pane = focused()?.pane; // null for a terminal outside the tab: no cross hair
+    this.splits = null;
     if (!this.term) {
       notify({ title: "Copy mode", body: "No focused terminal", level: "warning" });
       this.exit();
@@ -138,6 +181,14 @@ export default class CopyMode extends View {
     cx.timer.after(100, () => this.handle.focus());
     this.settling = true;
     this.cmd("terminal.select", { at: "cursor" });
+    cx.spawn(async (cx) => {
+      // Just after a split, the saved tree can be older than the panes.
+      for (let i = 0; i < 4 && this.pane && !this.cells(); i++) {
+        if (i) await cx.sleep(300);
+        this.splits = await readSplits(this.pane).catch(() => null);
+      }
+      cx.notify();
+    });
   }
 
   async close(_cx) {
@@ -171,6 +222,16 @@ export default class CopyMode extends View {
   move(direction, cx) {
     if (this.mode === "normal") {
       if (!this.cur) return;
+      // adjust_selection selects from the old cell to the new one before
+      // settle() shrinks it. From one line to another, that is a flash of the
+      // full line, so h and l select the new cell directly. While an older move
+      // is not done, this.cur is old: then use adjust_selection.
+      this.settle();
+      if (!this.settling && (direction === "left" || direction === "right")) {
+        const to = nextCell(this.term, this.cur, direction === "left");
+        if (to) this.goTo(to);
+        if (to !== undefined) return;
+      }
       this.settling = true;
     }
     this.vend = null;
@@ -247,13 +308,25 @@ export default class CopyMode extends View {
     });
   }
 
-  // vim E (`back` false: end of the next WORD) and B (start of the WORD).
+  // Go to the next edge of a WORD (`back`: the previous one). Each WORD has two
+  // edges, its first and its last character.
   word(back) {
     this.withText((lines, from) => {
-      const words = findWords(lines);
-      if (!back) return words.find((w) => before(from, w.end))?.end ?? null;
-      for (let j = words.length - 1; j >= 0; j--) if (before(words[j].start, from)) return words[j].start;
+      const edges = findWords(lines).flatMap((w) => [w.start, w.end]);
+      if (!back) return edges.find((c) => before(from, c)) ?? null;
+      for (let j = edges.length - 1; j >= 0; j--) if (before(edges[j], from)) return edges[j];
       return null;
+    });
+  }
+
+  // Go to the last character that is not blank: of the cursor's row ("row"), or
+  // of all the text ("text"). On an empty row, stay.
+  toEnd(of) {
+    this.settle();
+    this.withText((lines, from) => {
+      const chars = of === "text" ? lines[lines.length - 1] ?? [] : lines.flat().filter((c) => c.row === from.row);
+      const last = chars.filter((c) => /\S/.test(c.ch)).pop();
+      return last ? cell(last) : null;
     });
   }
 
@@ -341,6 +414,8 @@ export default class CopyMode extends View {
       return cx.notify();
     } else if (k === "e" || k === "b") {
       this.word(k === "b");
+    } else if (TEXT_ENDS[k]) {
+      this.toEnd(TEXT_ENDS[k]);
     } else if (MOVES[k]) {
       this.move(MOVES[k], cx);
     } else if (k === "v") {
@@ -358,6 +433,34 @@ export default class CopyMode extends View {
     if (redraw) cx.notify();
   }
 
+  // The popup covers the terminal, so it sends the wheel there.
+  onWheel(e, cx) {
+    this.wheel += e.delta_lines?.y ?? e.delta.y / (this.cells()?.h ?? 16);
+    const lines = Math.trunc(this.wheel);
+    if (!lines) return;
+    this.wheel -= lines;
+    this.cmd("terminal.scroll", { lines: -lines });
+    cx.timer.after(16, (cx) => cx.notify());
+  }
+
+  // The row and the column of the cursor, across the terminal.
+  crossHair(color) {
+    const at = this.mode === "normal" ? this.selection()?.end : this.here();
+    const grid = at && this.cells();
+    if (!grid) return [];
+    const { zoom, left } = popupBox(); // the cells are in window pixels
+    const row = at.row - (panes().find((p) => p.pane === this.pane)?.scroll?.offset ?? 0);
+    const band = (x, y, w, h) =>
+      div().absolute().left(x / zoom - left).top(y / zoom - TOP).w(w / zoom).h(h / zoom).bg(color);
+    const out = [band(grid.x + at.col * grid.w, grid.y, grid.w, grid.rows * grid.h)];
+    if (row >= 0 && row < grid.rows) out.push(band(grid.x, grid.y + row * grid.h, grid.cols * grid.w, grid.h));
+    return out;
+  }
+
+  cells() {
+    return this.pane ? paneGrid(this.pane, this.splits, window.viewport_size()) : null;
+  }
+
   render(cx) {
     this.settle();
     const t = theme();
@@ -368,18 +471,33 @@ export default class CopyMode extends View {
       : this.status || (this.mode === "normal"
         ? "hjkl e b 0 $ gg G ^u ^d · / n N · v V · q exit"
         : "move · / n N · y copy · esc back");
-    return h_flex()
-      .id("copymode")
-      .track_focus(this.handle)
-      .on_key_down((e, cx) => this.onKey(e, cx))
-      .size_full()
+    const bar = h_flex()
+      .w(420)
+      .h(36)
       .px(12)
       .gap(10)
       .items_center()
       .bg(t.popover)
+      .border(1)
+      .border_color(t.border)
+      .rounded(8)
       .text_size(12)
       .child(div().px(6).py(1).rounded(4).bg(color).text_color(t.background).font_semibold().child(label))
       .child(div().text_color(t.foreground).child(this.pendingG ? "g" : ""))
       .child(div().flex_1().truncate().text_color(this.input !== null || this.status ? t.foreground : t.muted).child(hint));
+    // Herdr takes a popup's height from its content.
+    const box = popupBox();
+    return v_flex()
+      .id("copymode")
+      .track_focus(this.handle)
+      .on_key_down((e, cx) => this.onKey(e, cx))
+      .on_mouse_down("left", () => this.exit())
+      .on_scroll_wheel((e, cx) => this.onWheel(e, cx))
+      .relative()
+      .w(box.w)
+      .h(box.h)
+      .items_center()
+      .children(this.crossHair(color + "30"))
+      .child(bar);
   }
 }
