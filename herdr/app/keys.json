@@ -72,7 +72,7 @@
     "cmd-ctrl-w": "space.close"
   },
   "terminal": {
-    "cmd-c": "terminal.copy",
+    "cmd-c": "my-sheet-side.copy",
     "cmd-v": "terminal.paste",
     "ctrl-v": "terminal.paste_image",
     "alt-left": "send:\u001bb",

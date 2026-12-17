@@ -3,6 +3,7 @@
   "defaultProvider": "openrouter",
   "defaultModel": "deepseek/deepseek-v4.1-flash-1214",
   "hideThinkingBlock": true,
+  "fullscreenCopyOnSelect": false,
   "compaction": {
     "enabled": false
   }

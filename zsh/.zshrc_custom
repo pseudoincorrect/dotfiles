@@ -181,7 +181,8 @@ EOF
 # mise gets a throwaway cache because the sandbox cannot write to the real one
 function spi() {
   mkdir -p /tmp/claude/mise-cache
-  MISE_CACHE_DIR=/tmp/claude/mise-cache srt -- pi "$@"
+  # native clipboard is blocked by the sandbox; let pi also emit OSC 52
+  PI_CLIPBOARD_OSC52=1 MISE_CACHE_DIR=/tmp/claude/mise-cache srt -- pi "$@"
 }
 
 # show OpenRouter remaining credits and usage for the pi API key

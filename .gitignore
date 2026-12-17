@@ -7,3 +7,4 @@ herdr/app/mods/*/gpui-kit.d.ts
 pi/agent/sessions/
 pi/agent/auth.json
 pi/agent/models-store.json
+pi/agent/trust.json

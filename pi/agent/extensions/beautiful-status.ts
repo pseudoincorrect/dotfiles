@@ -12,7 +12,7 @@ import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
 import { isToolCallEventType } from "@earendil-works/pi-coding-agent";
-import { truncateToWidth } from "@earendil-works/pi-tui";
+import { Key, truncateToWidth } from "@earendil-works/pi-tui";
 
 type CreditInfo = {
 	limit: number | null;
@@ -219,6 +219,11 @@ export default function (pi: ExtensionAPI) {
 		ctx?.ui.notify(`Mode: ${mode}`, "info");
 	}
 
+	function cycleMode(ctx: ExtensionContext): void {
+		const next = MODES[(MODES.indexOf(currentMode) + 1) % MODES.length];
+		setMode(next, ctx);
+	}
+
 	pi.registerCommand("mode", {
 		description: "Switch permission mode: auto, manual, or plan",
 		handler: async (args, ctx) => {
@@ -231,9 +236,13 @@ export default function (pi: ExtensionAPI) {
 				setMode(requested as PermissionMode, ctx);
 				return;
 			}
-			const next = MODES[(MODES.indexOf(currentMode) + 1) % MODES.length];
-			setMode(next, ctx);
+			cycleMode(ctx);
 		},
+	});
+
+	pi.registerShortcut(Key.shift("tab"), {
+		description: "Cycle permission mode (auto/manual/plan)",
+		handler: async (ctx) => cycleMode(ctx),
 	});
 
 	pi.on("tool_call", async (event, ctx) => {

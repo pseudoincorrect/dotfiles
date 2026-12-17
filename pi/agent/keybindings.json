@@ -10,7 +10,9 @@
   "tui.editor.cursorLineEnd": ["end", "ctrl+e"],
   "tui.editor.deleteWordBackward": ["ctrl+w", "alt+backspace"],
   "tui.editor.deleteToLineStart": ["ctrl+u"],
+  "app.message.copy": ["ctrl+x", "super+c"],
   "app.model.cycleForward": [],
+  "app.thinking.cycle": ["alt+t"],
   "app.session.togglePath": [],
   "app.session.toggleNamedFilter": []
 }

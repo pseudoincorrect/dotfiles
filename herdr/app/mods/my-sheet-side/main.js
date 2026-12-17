@@ -1,10 +1,24 @@
 import { View, div, image } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
-import { agents, checking, keys, layout, nextCommand, openOverlay, props, run, spaces, theme, updates, window } from "herdr";
+import { agents, checking, focused, keys, layout, nextCommand, openOverlay, props, run, spaces, terminals, theme, updates, window } from "herdr";
 import { AgentList, groupedBySpace } from "./agents.js";
 import { SidebarMenu, formatShortcut, icon } from "./menus.js";
 import { SpaceList } from "./spaces.js";
 import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, sidebarMode, rememberWidth, toggleSidebar } from "./sidebar.js";
+
+function isPi(term) {
+  if (!term) return false;
+  const argv0 = String(term.argv?.[0] ?? "").split("/").pop();
+  return term.program?.key === "pi" || term.report?.app === "pi" || term.app === "pi" || argv0 === "pi";
+}
+
+function smartCopy() {
+  const f = focused();
+  if (!f?.terminal) return;
+  if (f.selection) { run("terminal.copy"); return; }
+  const term = terminals().find(t => t.address === f.terminal);
+  run("terminal.send_key", { keys: isPi(term) ? "ctrl-x" : "cmd-c", terminal: f.terminal });
+}
 
 export default class SheetSide extends View {
   init(_props, cx) {
@@ -16,9 +30,12 @@ export default class SheetSide extends View {
       this.spaces = new SpaceList(cx, persist);
       this.scroll = ScrollHandle.new();
       // my-sheet-side: keys.json "my-sheet-side.move_up" / "move_down" move the active space.
+      // "my-sheet-side.copy": Herdr selection -> terminal.copy; Pi (own mouse selection) -> ctrl-x
+      // (Pi's app.message.copy); anything else gets cmd-c as usual.
       if (persist) cx.spawn(async () => {
         for (;;) {
           const c = await nextCommand();
+          if (c === "copy") { smartCopy(); continue; }
           const list = spaces();
           const cur = list.findIndex(s => s.active);
           if (cur === -1) continue;

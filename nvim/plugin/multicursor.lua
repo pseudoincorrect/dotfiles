@@ -2,8 +2,8 @@
 -- Native keys: Q toggle, {Visual}Q one per line, zq{motion}, ]C / [C jump,
 -- CTRL-L clear, gQ restore, q= follow mode, <C-LeftMouse> toggle.
 -- The <leader>m* keymaps below add cursors from matches and lines (<leader>mf: follow mode).
--- q and Q are swapped (macros are rare): q is the multicursor key, Q records
--- a macro. All the keymaps below are noremap, so their 'Q' is the native Q.
+-- q adds the next match (same as <leader>mn) and Q records a macro (macros are
+-- rare). All the keymaps below are noremap, so their 'Q' is the native Q.
 
 -- Older Neovim (0.12) has no built-in multicursor: keep the default keys
 if vim.fn.exists '+follow' == 0 then
@@ -74,8 +74,9 @@ local function match_all()
   vim.bo.follow = true
 end
 
--- Swap q and Q: q toggles a cursor ({Visual}q: one cursor per line), Q records a macro
-set({ 'n', 'x' }, 'q', 'Q', { desc = 'MC: toggle cursor' })
+-- q adds the next match (same as <leader>mn), Q records a macro.
+-- The native Q is on <leader>mq (toggle) and {Visual}<leader>mi (one per line).
+set({ 'n', 'x' }, 'q', match_next(false), { desc = 'MC: add next match' })
 set('n', 'Q', 'q', { desc = 'Record macro' })
 
 -- Toggle 'follow' mode (native q=): motions move all the cursors
