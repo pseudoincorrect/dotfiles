@@ -174,6 +174,19 @@ local function compare(range, lnum, col)
   return -1, range.end_lnum > lnum or (range.end_lnum == lnum and range.end_col >= col)
 end
 
+-- Symbols are refreshed 300ms after an edit. Until then, an outline row can
+-- point past the end of a shortened buffer; skip the jump instead of erroring.
+local navigation = require 'aerial.navigation'
+local select_symbol = navigation.select_symbol
+navigation.select_symbol = function(item, winid, bufnr, opts)
+  local lnum = item.selection_range and item.selection_range.lnum or item.lnum
+  local line_count = vim.api.nvim_buf_line_count(bufnr)
+  if not lnum or lnum < 1 or lnum > line_count then
+    return
+  end
+  return select_symbol(item, winid, bufnr, opts)
+end
+
 require('aerial.window').get_symbol_position = function(bufdata, lnum, col, include_hidden)
   local rows, items = {}, {}
   for _, item, row in bufdata:iter { skip_hidden = not include_hidden } do
@@ -223,6 +236,45 @@ vim.api.nvim_create_autocmd('WinResized', {
     end
   end,
 })
+
+-- Jump to the next / previous visible item in the aerial outline (wrapping)
+local function jump_aerial(step)
+  local data = require 'aerial.data'
+  local util = require 'aerial.util'
+  local bufnr = util.get_buffers()
+  if not bufnr or not data.has_symbols(bufnr) then
+    return
+  end
+  local bufdata = data.get_or_create(bufnr)
+  local count = bufdata:count { skip_hidden = true }
+  if count == 0 then
+    return
+  end
+  local cur
+  if util.is_aerial_buffer() then
+    cur = vim.api.nvim_win_get_cursor(0)[1]
+  else
+    local pos = require('aerial.window').get_position_in_win(bufnr, vim.api.nvim_get_current_win())
+    cur = pos and pos.lnum or 1
+    if step > 0 and pos and pos.relative == 'above' then
+      step = step - 1
+    end
+  end
+  local target = ((cur + step - 1) % count) + 1
+  navigation.select { index = target, jump = false, quiet = true }
+  if util.is_aerial_buffer() then
+    vim.api.nvim_win_set_cursor(0, { target, 0 })
+  else
+    require('config.keymaps').cursor_line_at_20()
+  end
+end
+
+vim.keymap.set('n', 'm', function()
+  jump_aerial(vim.v.count1)
+end, { desc = 'Next outline item' })
+vim.keymap.set('n', ',', function()
+  jump_aerial(-vim.v.count1)
+end, { desc = 'Previous outline item' })
 
 -- Toggle the outline, the focus stays in the code
 vim.keymap.set('n', '<leader>to', function()

@@ -2,7 +2,7 @@
 local M = {}
 
 -- Scroll the view so the cursor line is at 20% of the window height from the top.
--- Also used by the function jumps (m and , in plugin/treesitter.lua).
+-- Also used by the outline jumps (m and , in plugin/aerial.lua).
 function M.cursor_line_at_20()
   local offset = math.floor(vim.api.nvim_win_get_height(0) * 0.2)
   vim.fn.winrestview { topline = math.max(1, vim.fn.line '.' - offset) }
