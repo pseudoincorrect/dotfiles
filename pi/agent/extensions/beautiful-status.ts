@@ -158,7 +158,7 @@ function thinkingColor(level: string) {
 type PermissionMode = "auto" | "manual" | "plan";
 const MODES: PermissionMode[] = ["auto", "manual", "plan"];
 const MODE_ENTRY = "beautiful-status-mode";
-const SAFE_TOOLS = new Set(["read", "grep", "find", "ls"]);
+const SAFE_TOOLS = new Set(["read", "grep", "find", "ls", "questionnaire"]);
 const SAFE_BASH = [
 	/^\s*cat\b/, /^\s*head\b/, /^\s*tail\b/, /^\s*less\b/, /^\s*more\b/,
 	/^\s*grep\b/, /^\s*find\b/, /^\s*ls\b/, /^\s*pwd\b/, /^\s*echo\b/,
@@ -212,12 +212,26 @@ export default function (pi: ExtensionAPI) {
 	let creditInfo: CreditInfo | null = null;
 	let creditFetching = false;
 
-	function setMode(mode: PermissionMode, ctx?: ExtensionContext, persist = true): void {
+	function setMode(
+		mode: PermissionMode,
+		ctx?: ExtensionContext,
+		persist = true,
+		notify = true,
+		emit = true,
+	): void {
 		currentMode = mode;
 		if (persist) pi.appendEntry(MODE_ENTRY, { mode });
 		requestFooterRender?.();
-		ctx?.ui.notify(`Mode: ${mode}`, "info");
+		if (notify) ctx?.ui.notify(`Mode: ${mode}`, "info");
+		if (emit && ctx) pi.events.emit("mode:changed", { mode, ctx });
 	}
+
+	pi.events.on("plan-mode:set-permission", (data) => {
+		const payload = data as { mode?: PermissionMode; ctx?: ExtensionContext } | undefined;
+		if (payload?.mode && MODES.includes(payload.mode)) {
+			setMode(payload.mode, payload.ctx, true, false, false);
+		}
+	});
 
 	function cycleMode(ctx: ExtensionContext): void {
 		const next = MODES[(MODES.indexOf(currentMode) + 1) % MODES.length];
@@ -340,18 +354,9 @@ export default function (pi: ExtensionAPI) {
 					const thinkingText =
 						theme.fg("dim", "thinking:") + theme.fg(thinkingColor(level) as never, level);
 
-					// The bundled plan-mode extension owns /plan state; reflect it in the footer.
-					let effectiveMode: PermissionMode = currentMode;
-					for (const entry of ctx.sessionManager.getEntries()) {
-						if (entry.type === "custom" && entry.customType === "plan-mode") {
-							const data = entry.data as { enabled?: unknown; executing?: unknown } | undefined;
-							if (data?.executing) effectiveMode = currentMode;
-							else if (data?.enabled) effectiveMode = "plan";
-						}
-					}
 					const modeColor =
-						effectiveMode === "auto" ? "success" : effectiveMode === "manual" ? "warning" : "accent";
-					const modeText = theme.fg("dim", "mode:") + theme.fg(modeColor, effectiveMode);
+						currentMode === "auto" ? "success" : currentMode === "manual" ? "warning" : "accent";
+					const modeText = theme.fg("dim", "mode:") + theme.fg(modeColor, currentMode);
 
 					const usage = ctx.getContextUsage();
 					const contextWindow = usage?.contextWindow ?? model?.contextWindow ?? 0;

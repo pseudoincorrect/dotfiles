@@ -126,21 +126,41 @@ export default function planModeExtension(pi: ExtensionAPI): void {
 		});
 	}
 
-	function togglePlanMode(ctx: ExtensionContext): void {
-		planModeEnabled = !planModeEnabled;
+	function setPlanMode(
+		enabled: boolean,
+		ctx: ExtensionContext,
+		options: { notify?: boolean; syncMode?: boolean } = {},
+	): void {
+		const { notify = true, syncMode = true } = options;
+		if (planModeEnabled === enabled) return;
+
+		planModeEnabled = enabled;
 		executionMode = false;
 		todoItems = [];
 
 		if (planModeEnabled) {
 			enablePlanModeTools();
-			ctx.ui.notify("Plan mode enabled. Built-in write tools disabled.");
+			if (notify) ctx.ui.notify("Plan mode enabled. Built-in write tools disabled.");
 		} else {
 			restoreNormalModeTools();
-			ctx.ui.notify("Plan mode disabled. Full access restored.");
+			if (notify) ctx.ui.notify("Plan mode disabled. Full access restored.");
 		}
 		updateStatus(ctx);
 		persistState();
+		if (syncMode) {
+			pi.events.emit("plan-mode:set-permission", { mode: planModeEnabled ? "plan" : "auto", ctx });
+		}
 	}
+
+	function togglePlanMode(ctx: ExtensionContext): void {
+		setPlanMode(!planModeEnabled, ctx);
+	}
+
+	pi.events.on("mode:changed", (data) => {
+		const payload = data as { mode?: string; ctx?: ExtensionContext } | undefined;
+		if (!payload?.ctx || !payload.mode) return;
+		setPlanMode(payload.mode === "plan", payload.ctx, { notify: false, syncMode: false });
+	});
 
 	pi.registerCommand("plan", {
 		description: "Toggle plan mode (read-only exploration)",
@@ -212,24 +232,24 @@ export default function planModeExtension(pi: ExtensionAPI): void {
 				message: {
 					customType: "plan-mode-context",
 					content: `[PLAN MODE ACTIVE]
-You are in plan mode - a read-only exploration mode for safe code analysis.
+You are in interactive plan mode - a read-only exploration and design mode.
 
 Restrictions:
 - Built-in edit and write tools are disabled
-- Other currently active tools remain available
-- Bash is restricted to an allowlist of read-only commands
+- Read-only tools (read, grep, find, ls, questionnaire) and allowlisted read-only bash commands are available
+- Do NOT attempt to make file edits or run mutating commands
 
-Ask clarifying questions using the questionnaire tool.
-Use brave-search skill via bash for web research.
-
-Create a detailed numbered plan under a "Plan:" header:
+Interactive planning workflow:
+1. Explore the relevant files first using read-only tools.
+2. Before writing a plan, if requirements, scope, edge cases, or implementation trade-offs are ambiguous, call the \`questionnaire\` tool to ask concise multiple-choice clarifying questions.
+3. Once requirements are clear, present a concise, detailed numbered plan under a "Plan:" header:
 
 Plan:
 1. First step description
 2. Second step description
 ...
 
-Do NOT attempt to make changes - just describe what you would do.`,
+After you output a "Plan:" section, the user will be prompted to execute (auto or manual approval), refine, or stay in plan mode.`,
 					display: false,
 				},
 			};
@@ -312,21 +332,24 @@ After completing a step, include a [DONE:n] tag in your response.`,
 			display: true,
 		};
 
-		const choice = await ctx.ui.select("Plan mode - what next?", [
-			"Execute the plan (track progress)",
+		const choice = await ctx.ui.select("Plan ready — how would you like to proceed?", [
+			"Execute plan (auto mode)",
+			"Execute plan (manual approval)",
+			"Refine plan (give feedback)",
 			"Stay in plan mode",
-			"Refine the plan",
 		]);
 
-		if (choice?.startsWith("Execute")) {
+		if (choice?.startsWith("Execute plan")) {
 			const firstTodoItem = todoItems[0];
 			if (!firstTodoItem) return;
 
+			const targetMode = choice.includes("manual") ? "manual" : "auto";
 			planModeEnabled = false;
 			executionMode = true;
 			restoreNormalModeTools();
 			updateStatus(ctx);
 			persistState();
+			pi.events.emit("plan-mode:set-permission", { mode: targetMode, ctx });
 
 			const remainingList = todoItems.map((t) => `${t.step}. ${t.text}`).join("\n");
 			const execMessage = `Execute the plan.
@@ -341,7 +364,7 @@ After completing a step, include a [DONE:n] tag in your response.`;
 				{ customType: "plan-mode-execute", content: execMessage, display: true },
 				{ triggerTurn: true, deliverAs: "followUp" },
 			);
-		} else if (choice === "Refine the plan") {
+		} else if (choice?.startsWith("Refine plan")) {
 			const refinement = await ctx.ui.editor("Refine the plan:", "");
 			if (refinement?.trim()) {
 				pi.sendMessage(planTodoListMessage, { deliverAs: "followUp" });
@@ -398,6 +421,7 @@ After completing a step, include a [DONE:n] tag in your response.`;
 
 		if (planModeEnabled) {
 			enablePlanModeTools();
+			pi.events.emit("plan-mode:set-permission", { mode: "plan", ctx });
 		}
 		updateStatus(ctx);
 	});

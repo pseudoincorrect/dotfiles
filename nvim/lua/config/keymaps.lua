@@ -76,8 +76,8 @@ function M.setup()
     vim.api.nvim_set_keymap('i', key, '<Esc>:w<CR>', { noremap = true, silent = true, desc = 'Save the current file' })
   end
 
-  -- Alt+q to quit everything without saving
-  vim.keymap.set({ 'n', 'i', 'v', 't' }, '<M-q>', '<Cmd>qa!<CR>', { desc = 'Quit all without saving' })
+  -- Alt+q to save and quit everything
+  vim.keymap.set({ 'n', 'i', 'v', 't' }, '<M-q>', '<Cmd>wqa!<CR>', { desc = 'Save and quit all' })
 
   -- Yanky keybindings
   vim.keymap.set({ 'n', 'x' }, 'p', '<Plug>(YankyPutAfter)')

@@ -237,7 +237,7 @@ vim.api.nvim_create_autocmd('WinResized', {
   end,
 })
 
--- Jump to the next / previous visible item in the aerial outline (wrapping)
+-- Jump to the next / previous visible item in the aerial outline
 local function jump_aerial(step)
   local data = require 'aerial.data'
   local util = require 'aerial.util'
@@ -260,7 +260,13 @@ local function jump_aerial(step)
       step = step - 1
     end
   end
-  local target = ((cur + step - 1) % count) + 1
+  local target = cur + step
+  if target < 1 or target > count then
+    target = math.max(1, math.min(count, target))
+    if target == cur then
+      return
+    end
+  end
   navigation.select { index = target, jump = false, quiet = true }
   if util.is_aerial_buffer() then
     vim.api.nvim_win_set_cursor(0, { target, 0 })
